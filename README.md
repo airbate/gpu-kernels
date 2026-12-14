@@ -7,7 +7,7 @@
 CUDA and Triton kernels for the usual deep-learning primitives, plus the notes I keep on GPU performance.
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="The shared-memory tiled GEMM kernel, then all 15 NumPy reference checks passing" width="860">
+  <img src="docs/media/demo.gif" alt="The shared-memory tiled GEMM kernel, then all 18 NumPy reference checks passing" width="860">
 </p>
 
 Companion repo: [llm-inference](https://github.com/bhargavchintam/llm-inference) builds the serving side (KV cache,
@@ -17,7 +17,7 @@ paged attention, continuous batching, speculative decoding) on top of these prim
 
 ```sh
 pip install -r requirements.txt   # numpy is the only dependency of the checks
-python3 check_all.py              # runs all 15 NumPy reference checks on the CPU
+python3 check_all.py              # runs all 18 NumPy reference checks on the CPU
 ```
 
 Each check also runs on its own, for example `python3 reference/06-gemm-tiled.py`. The kernels themselves need
@@ -28,7 +28,7 @@ a GPU; see [Running the kernels](#running-the-kernels).
 ```
 cuda/          15 CUDA kernels; each file has a main() that checks the kernel against a CPU loop
 triton/        10 Triton kernels (@triton.jit), each with a small Python launch function
-reference/     15 NumPy checks, one per CUDA kernel; they run on any CPU
+reference/     18 NumPy checks: one per CUDA kernel plus three for the Triton-only kernels; they run on any CPU
 docs/          8 notes on GPU performance (listed under Notes below)
 check_all.py   runs every reference check and fails if any check fails (this is what CI runs)
 ```
@@ -57,9 +57,9 @@ file.
 | Batched GEMM | [`13-batched-gemm.cu`](cuda/13-batched-gemm.cu) | — | [`13-batched-gemm.py`](reference/13-batched-gemm.py) vs `np.matmul` | 0.000e+00 |
 | GEMM + bias + ReLU (fused epilogue) | [`14-relu-fused-bias.cu`](cuda/14-relu-fused-bias.cu) | — | [`14-relu-fused-bias.py`](reference/14-relu-fused-bias.py) vs `np.maximum(x @ w + bias, 0)` | 0.000e+00 |
 | Argmax (warp shuffle) | [`15-argmax-reduction.cu`](cuda/15-argmax-reduction.cu) | — | [`15-argmax-reduction.py`](reference/15-argmax-reduction.py) vs `np.argmax` | 0.0e+00 |
-| RoPE | — | [`07-rope.py`](triton/07-rope.py) | none yet | — |
-| Dropout | — | [`08-dropout.py`](triton/08-dropout.py) | none yet | — |
-| int8 GEMM with scales | — | [`10-int8-matmul.py`](triton/10-int8-matmul.py) | none yet | — |
+| RoPE | — | [`07-rope.py`](triton/07-rope.py) | [`16-rope.py`](reference/16-rope.py) vs the rotate-half formula | 0.000e+00 |
+| Dropout | — | [`08-dropout.py`](triton/08-dropout.py) | [`17-dropout.py`](reference/17-dropout.py) vs a seeded keep mask | 4.768e-07 |
+| int8 GEMM with scales | — | [`10-int8-matmul.py`](triton/10-int8-matmul.py) | [`18-int8-matmul.py`](reference/18-int8-matmul.py) vs float64 matmul | 7.750e-03 |
 
 - These are the values the checks print in CI on Linux. The inputs are seeded.
 - Three rows show two values. Some CI machines print the first value and others print the second, because
@@ -71,8 +71,7 @@ file.
 - GELU: both kernels use the tanh approximation, and the check compares it with exact erf GELU. So 4.733e-04
   is the error of the approximation, not a rounding error.
 - Argmax compares indices. 0.0e+00 means every row picked the same index as `np.argmax`.
-- RoPE, dropout and int8 GEMM have a Triton kernel only, with no NumPy check yet. They are open ideas in
-  [CONTRIBUTING.md](CONTRIBUTING.md).
+- RoPE, dropout and int8 GEMM are Triton-only; their NumPy checks are 16–18 above.
 
 ## Notes
 
